@@ -1,3 +1,4 @@
+import { desktopReturnPath } from "@/lib/desktop-routes";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -35,6 +36,8 @@ export async function middleware(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/";
     url.search = "";
+    const next = desktopReturnPath(path);
+    if (next) url.searchParams.set("next", next);
     return NextResponse.redirect(url);
   }
 

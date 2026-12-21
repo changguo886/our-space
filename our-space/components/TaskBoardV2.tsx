@@ -10,8 +10,9 @@ import {taskCardVisual,categoryBadgeVisual,normalizeTaskColor} from "@/lib/task-
 import AddTodoForm from "@/components/AddTodoForm";
 import QuickCaptureTodo from "@/components/QuickCaptureTodo";
 import TodayTodoWorkspace from "@/components/TodayTodoWorkspace";
+import { taskEligibility } from "@/lib/task-board-eligibility";
 import type { Todo } from "@/components/TodoList";
-import { addDaysISO, habitEligible, templateEligible, upcomingEligible, type ExecutionTemplateV3, type HabitPatternV3 } from "@/lib/recurring-execution";
+import { addDaysISO, type ExecutionTemplateV3, type HabitPatternV3 } from "@/lib/recurring-execution";
 
 type Filter = "today" | "upcoming" | "backlog" | "completed" | "all";
 type Props = {
@@ -96,41 +97,11 @@ export default function TaskBoardV2({ todos, today, userId, activeSpaceId, activ
   const [categoryFilter,setCategoryFilter] = useState("all");
   const [collapsedCategories,setCollapsedCategories] = useState<string[]>([]);
 
-  const isHabitToday=(t:Todo)=>{
-    const p=habitPatterns[t.id];
-    return Boolean(p&&habitEligible(today,p,t.task_date??today));
-  };
-  const templateForDate=(t:Todo,day:string)=>executionTemplates.some(x=>x.todo_id===t.id&&
-    templateEligible(day,x,habitPatterns[t.id],t.task_date));
-  const hasExecution=(t:Todo)=>Boolean(bookedCounts[t.id]||executionTemplates.some(x=>x.todo_id===t.id));
-  const hasFutureTemplate=(t:Todo)=>Array.from({length:120},(_,i)=>addDaysISO(today,i+1))
-    .some(day=>templateForDate(t,day));
-  const isFutureHabit=(t:Todo)=>{
-    const p=habitPatterns[t.id];
-    return Boolean(p&&upcomingEligible(p,t.task_date??today,today,370,5).some(day=>day>today));
-  };
-  // A project exists on every day between its start and target finish (issue 11).
-  const projectSpansToday=(t:Todo)=>{
-    if(t.task_type!=="project")return false;
-    const start=t.plan_start_date??t.task_date;const end=t.target_finish_date??t.deadline_date;
-    return Boolean(start&&start<=today&&(!end||end>=today));
-  };
-  const isToday=(t:Todo)=>{
-    if((t.task_type==="habit"||t.task_type==="routine"))return isHabitToday(t);
-    if(projectSpansToday(t))return true;
-    if(templateForDate(t,today))return true;
-    const booked=bookedDays[t.id]??[];
-    return booked.length?booked.includes(today):t.task_date===today;
-  };
-  const isUpcoming=(t:Todo)=>{
-    if((t.task_type==="habit"||t.task_type==="routine"))return hasExecution(t)&&isFutureHabit(t);
-    if((bookedDays[t.id]??[]).some(day=>day>today)||hasFutureTemplate(t))return true;
-    return Boolean(!hasExecution(t)&&t.task_date&&t.task_date>today);
-  };
+  const eligibility = new Map(todos.map(todo => [todo.id, taskEligibility(todo, today, habitPatterns[todo.id], executionTemplates, bookedDays[todo.id] ?? [], bookedCounts[todo.id] ?? 0)]));
   const buckets:Record<Filter,Todo[]> = {
-    today:todos.filter(t=>t.status!=="completed"&&isToday(t)),
-    upcoming:todos.filter(t=>t.status!=="completed"&&isUpcoming(t)),
-    backlog:todos.filter(t=>t.status!=="completed"&&!hasExecution(t)&&!isToday(t)),
+    today:todos.filter(t=>t.status!=="completed"&&eligibility.get(t.id)!.today),
+    upcoming:todos.filter(t=>t.status!=="completed"&&eligibility.get(t.id)!.upcoming),
+    backlog:todos.filter(t=>t.status!=="completed"&&!eligibility.get(t.id)!.hasExecution&&!eligibility.get(t.id)!.today),
     completed:todos.filter(t=>t.status==="completed"),
     all:todos.filter(t=>t.status!=="completed"),
   };

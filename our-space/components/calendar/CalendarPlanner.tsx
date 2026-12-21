@@ -1,5 +1,7 @@
 "use client";
 
+import { finishFocus } from "@/lib/focus-mutations";
+
 import LinkifiedText from "@/components/LinkifiedText";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1936,49 +1938,22 @@ export default function CalendarPlanner({
   async function completeTodo(todo: CalendarTodo) {
     // Routines are completed per occurrence, never as a whole task.
     if (todo.task_type === "routine" || todo.task_type === "habit") return;
-    const previousTodos = todos;
-    let elapsed = todo.elapsed_seconds ?? 0;
-
-    if (todo.status === "running" && todo.started_at) {
-      elapsed += Math.max(
-        0,
-        Math.floor(
-          (Date.now() - new Date(todo.started_at).getTime()) / 1000
-        )
-      );
-    }
-
-    setTodos((current) =>
-      current.map((item) =>
-        item.id === todo.id
-          ? {
-              ...item,
-              status: "completed",
-              started_at: null,
-              elapsed_seconds: elapsed,
-            }
-          : item
-      )
-    );
-    setSelectedSessionId(null);
+    if (busyId) return;
+    if (todo.task_type === "project" && !window.confirm(
+      language === "zh-CN" ? "确认完成整个项目？" : "Complete the entire project?",
+    )) return;
     setBusyId(todo.id);
-
-    const supabase = createClient();
-    const { error: completeError } = await supabase
-      .from("todos")
-      .update({
-        status: "completed",
-        started_at: null,
-        elapsed_seconds: elapsed,
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", todo.id);
-
-    setBusyId(null);
-
-    if (completeError) {
-      setTodos(previousTodos);
-      setError(cal.completeTaskFailed + completeError.message);
+    try {
+      const elapsed = await finishFocus(todo.id, "complete", todo.status === "running" ? todo.started_at ?? null : null);
+      setTodos((current) => current.map((item) => item.id === todo.id
+        ? { ...item, status: "completed", started_at: null, elapsed_seconds: elapsed }
+        : item));
+      setSelectedSessionId(null);
+    } catch (error) {
+      setError(cal.completeTaskFailed + (error instanceof Error ? error.message : String(error)));
+      router.refresh();
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -2006,31 +1981,13 @@ export default function CalendarPlanner({
         return;
       }
 
-      let elapsed = running.elapsed_seconds ?? 0;
-
-      if (running.started_at) {
-        elapsed += Math.max(
-          0,
-          Math.floor(
-            (Date.now() - new Date(running.started_at).getTime()) /
-              1000
-          )
-        );
-      }
-
-      const supabase = createClient();
-      const { error: pauseError } = await supabase
-        .from("todos")
-        .update({
-          status: "paused",
-          started_at: null,
-          elapsed_seconds: elapsed,
-        })
-        .eq("id", running.id);
-
-      if (pauseError) {
+      let elapsed: number;
+      try {
+        elapsed = await finishFocus(running.id, "pause", running.started_at ?? null);
+      } catch (error) {
+        setError(cal.pauseFocusFailed + (error instanceof Error ? error.message : String(error)));
         setStartingFocusTodoId(null);
-        setError(cal.pauseFocusFailed + pauseError.message);
+        router.refresh();
         return;
       }
 

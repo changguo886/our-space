@@ -1,3 +1,4 @@
+import { DesktopSignoutSignal } from "@/components/DesktopSession";
 import type {
   Metadata,
   Viewport,
@@ -97,6 +98,7 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body className="min-h-dvh">
+        <DesktopSignoutSignal />
         {children}
       </body>
     </html>

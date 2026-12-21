@@ -6,8 +6,10 @@ import { createClient } from "@/lib/supabase/client";
 
 export default function LoginForm({
   initialError,
+  returnTo = "/today",
 }: {
   initialError: string | null;
+  returnTo?: string;
 }) {
   const router = useRouter();
 
@@ -41,7 +43,7 @@ export default function LoginForm({
       return;
     }
 
-    router.replace("/today");
+    router.replace(returnTo);
     router.refresh();
   }
 
