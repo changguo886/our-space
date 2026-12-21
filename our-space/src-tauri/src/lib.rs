@@ -45,6 +45,30 @@ async fn open_focus_workspace(
 }
 
 #[tauri::command]
+async fn open_subtasks(
+    app: tauri::AppHandle,
+    caller: WebviewWindow,
+    todo_id: Uuid,
+) -> Result<(), String> {
+    if !WindowManager::is_task_list(&caller) {
+        return Err("Invalid launcher".into());
+    }
+    WindowManager::open(&app, WindowKey::Subtasks(todo_id)).await
+}
+
+#[tauri::command]
+async fn open_quick_notes(
+    app: tauri::AppHandle,
+    caller: WebviewWindow,
+    todo_id: Uuid,
+) -> Result<(), String> {
+    if !WindowManager::is_task_list(&caller) {
+        return Err("Invalid launcher".into());
+    }
+    WindowManager::open(&app, WindowKey::QuickNotes(todo_id)).await
+}
+
+#[tauri::command]
 fn set_current_window_pinned(window: WebviewWindow, pinned: bool) -> Result<WindowState, String> {
     WindowManager::editable(&window)?;
     window
@@ -71,6 +95,8 @@ pub fn run() {
             open_task_list,
             open_focus_timer,
             open_focus_workspace,
+            open_subtasks,
+            open_quick_notes,
             get_current_window_state,
             set_current_window_pinned,
         ])
@@ -82,10 +108,18 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                if let Some(webview) = window.get_webview_window(window.label()) {
-                    window.state::<WindowManager>().save(&webview);
+            let Some(webview) = window.get_webview_window(window.label()) else {
+                return;
+            };
+            let manager = window.state::<WindowManager>();
+            match event {
+                tauri::WindowEvent::CloseRequested { .. } => manager.save(&webview),
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)
+                    if window.is_visible().unwrap_or(false) =>
+                {
+                    manager.capture(&webview, false)
                 }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())

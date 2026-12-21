@@ -30,6 +30,13 @@ export async function openDesktopFocusWorkspace(todoId: string) {
   return true;
 }
 
+export async function openDesktopTaskPanel(kind: "subtasks" | "notes", todoId: string) {
+  const core = tauriCore();
+  if (!core) return false;
+  await core.invoke(kind === "subtasks" ? "open_subtasks" : "open_quick_notes", { todoId });
+  return true;
+}
+
 export function getDesktopWindowState() {
   return tauriCore()?.invoke<{ pinned: boolean }>("get_current_window_state");
 }

@@ -57,6 +57,8 @@ fn main() {
             &["/*"],
             &[
                 "allow-open-focus-timer",
+                "allow-open-subtasks",
+                "allow-open-quick-notes",
                 "allow-get-current-window-state",
                 "allow-set-current-window-pinned",
             ],
@@ -70,6 +72,15 @@ fn main() {
         capability(
             "focus-timer",
             &["focus-timer-*"],
+            &["/*"],
+            &[
+                "allow-get-current-window-state",
+                "allow-set-current-window-pinned",
+            ],
+        );
+        capability(
+            "task-detail-panels",
+            &["subtasks-*", "quick-notes-*"],
             &["/*"],
             &[
                 "allow-get-current-window-state",
@@ -93,6 +104,7 @@ fn main() {
             "account-focus",
             "focus-timer",
             "legacy-workspace",
+            "task-detail-panels",
         ] {
             let path = directory.join(format!("{name}.json"));
             if path.exists() {
@@ -112,6 +124,8 @@ fn main() {
                 "open_task_list",
                 "open_focus_timer",
                 "open_focus_workspace",
+                "open_subtasks",
+                "open_quick_notes",
                 "get_current_window_state",
                 "set_current_window_pinned",
             ])),

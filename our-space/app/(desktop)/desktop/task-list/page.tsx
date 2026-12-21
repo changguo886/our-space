@@ -18,6 +18,7 @@ export default async function DesktopTaskListPage() {
   ]);
   return <DesktopTaskList
     today={todayIn(tzOf(profile))}
+    timezone={tzOf(profile)}
     todos={todos.data ?? []}
     patterns={patterns.data ?? []}
     sessions={sessions.data ?? []}

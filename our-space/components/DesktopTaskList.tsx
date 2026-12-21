@@ -9,7 +9,8 @@ import { publishDesktopChange } from "@/lib/desktop-sync";
 import { finishFocus } from "@/lib/focus-mutations";
 import type { ExecutionTemplateV3, HabitPatternV3 } from "@/lib/recurring-execution";
 import { isUnscheduled, taskEligibility, type BoardTask } from "@/lib/task-board-eligibility";
-import { openDesktopFocusTimer } from "@/lib/tauri";
+import { todayIn } from "@/lib/utils";
+import { openDesktopFocusTimer, openDesktopTaskPanel } from "@/lib/tauri";
 
 type Step = { id: string; title: string; completed: boolean; sort_order: number };
 type Todo = BoardTask & {
@@ -23,10 +24,11 @@ type Session = { todo_id: string; scheduled_start: string | null; plan_date: str
 type Filter = "today" | "upcoming" | "unscheduled" | "completed" | "all";
 
 export default function DesktopTaskList({
-  todos, today, patterns, sessions, templates, loadFailed,
+  todos, today, timezone, patterns, sessions, templates, loadFailed,
 }: {
   todos: Todo[];
   today: string;
+  timezone: string;
   patterns: HabitPatternV3[];
   sessions: Session[];
   templates: ExecutionTemplateV3[];
@@ -44,14 +46,14 @@ export default function DesktopTaskList({
     const rules = new Map(patterns.map((pattern) => [pattern.todo_id, pattern]));
     const scheduled = new Map<string, string[]>();
     for (const session of sessions) {
-      const day = session.plan_date ?? session.scheduled_start?.slice(0, 10);
+      const day = session.plan_date ?? (session.scheduled_start ? todayIn(timezone, new Date(session.scheduled_start)) : null);
       if (day) scheduled.set(session.todo_id, [...(scheduled.get(session.todo_id) ?? []), day]);
     }
     return new Map(todos.map((todo) => {
       const days = scheduled.get(todo.id) ?? [];
       return [todo.id, taskEligibility(todo, today, rules.get(todo.id), templates, days, days.length)];
     }));
-  }, [patterns, sessions, templates, today, todos]);
+  }, [patterns, sessions, templates, today, todos, timezone]);
 
   const tabs: [Filter, string][] = [
     ["today", zh ? "今天" : "Today"], ["upcoming", zh ? "即将到来" : "Upcoming"],
@@ -75,7 +77,7 @@ export default function DesktopTaskList({
   });
   if (tab === "completed") visible.sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
 
-  async function run(todo: Todo, action: "complete" | "focus") {
+  async function run(todo: Todo, action: "complete" | "focus" | "subtasks" | "notes") {
     if (busy) return;
     if (action === "complete" && todo.task_type === "project" && !window.confirm(
       zh ? "确认完成整个项目？" : "Complete the entire project?",
@@ -85,6 +87,10 @@ export default function DesktopTaskList({
     try {
       if (action === "focus") {
         if (!await openDesktopFocusTimer(todo.id)) router.push(`/focus/${todo.id}`);
+      } else if (action === "subtasks" || action === "notes") {
+        if (!await openDesktopTaskPanel(action, todo.id)) {
+          router.push(action === "subtasks" ? `/desktop/subtasks/\${todo.id}` : `/desktop/quick-notes/\${todo.id}`);
+        }
       } else {
         await finishFocus(todo.id, "complete", todo.status === "running" ? todo.started_at : null);
         router.refresh();
@@ -143,6 +149,12 @@ export default function DesktopTaskList({
             </ul>
           </details>}
           {routine && <RoutineCheckIn todoId={todo.id} day={today} compact onChange={() => publishDesktopChange("data")} />}
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-ghost text-xs" type="button" disabled={busy !== null}
+              onClick={() => void run(todo, "subtasks")}>{zh ? "步骤" : "Steps"}</button>
+            <button className="btn-ghost text-xs" type="button" disabled={busy !== null}
+              onClick={() => void run(todo, "notes")}>{zh ? "笔记" : "Notes"}</button>
+          </div>
           {!completed && <div className="flex flex-wrap gap-2">
             <button className="btn-primary text-xs" type="button" disabled={busy !== null}
               onClick={() => void run(todo, "focus")}>{zh ? "专注" : "Focus"}</button>

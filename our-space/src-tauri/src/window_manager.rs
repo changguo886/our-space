@@ -11,6 +11,8 @@ pub enum WindowKey {
     TaskList,
     FocusTimer(Uuid),
     FocusWorkspace(Uuid),
+    Subtasks(Uuid),
+    QuickNotes(Uuid),
 }
 
 impl WindowKey {
@@ -39,6 +41,22 @@ impl WindowKey {
                 (520., 760.),
                 (400., 560.),
                 true,
+            ),
+            Self::Subtasks(id) => (
+                format!("subtasks-{id}"),
+                format!("/desktop/subtasks/{id}"),
+                "Our Space · Steps",
+                (420., 640.),
+                (340., 360.),
+                false,
+            ),
+            Self::QuickNotes(id) => (
+                format!("quick-notes-{id}"),
+                format!("/desktop/quick-notes/{id}"),
+                "Our Space · Quick Notes",
+                (360., 420.),
+                (320., 360.),
+                false,
             ),
             Self::FocusWorkspace(id) => (
                 format!("focus-workspace-{id}"),
@@ -91,12 +109,14 @@ impl WindowManager {
         if label == "task-list" {
             return Some(label);
         }
-        ["focus-timer", "focus-workspace"].into_iter().find(|kind| {
-            label
-                .strip_prefix(kind)
-                .and_then(|suffix| suffix.strip_prefix('-'))
-                .is_some_and(|id| Uuid::parse_str(id).is_ok())
-        })
+        ["focus-timer", "focus-workspace", "subtasks", "quick-notes"]
+            .into_iter()
+            .find(|kind| {
+                label
+                    .strip_prefix(kind)
+                    .and_then(|suffix| suffix.strip_prefix('-'))
+                    .is_some_and(|id| Uuid::parse_str(id).is_ok())
+            })
     }
 
     fn is_route(window: &WebviewWindow, path: &str) -> bool {
@@ -106,6 +126,10 @@ impl WindowManager {
         window
             .url()
             .is_ok_and(|url| url.origin() == expected.origin() && url.path() == path)
+    }
+
+    pub fn is_task_list(window: &WebviewWindow) -> bool {
+        window.label() == "task-list" && Self::is_route(window, "/desktop/task-list")
     }
 
     pub fn may_launch_focus(window: &WebviewWindow, todo_id: Uuid) -> bool {
@@ -231,6 +255,10 @@ impl WindowManager {
     }
 
     pub fn save(&self, window: &WebviewWindow) {
+        self.capture(window, true);
+    }
+
+    pub fn capture(&self, window: &WebviewWindow, persist: bool) {
         if Self::layout_key(window.label()).is_none() {
             return;
         }
@@ -275,6 +303,9 @@ impl WindowManager {
             for (key, _) in recent.into_iter().skip(64) {
                 layouts.remove(&key);
             }
+        }
+        if !persist {
+            return;
         }
         let Some(directory) = self.file.parent() else {
             return;

@@ -1,5 +1,8 @@
 "use client";
 
+import { publishDesktopChange } from "@/lib/desktop-sync";
+import { usePanelRefresh } from "@/lib/use-panel-refresh";
+
 import {
   Check,
   Circle,
@@ -406,9 +409,12 @@ export default function TodoSubtasks({
      Load subtasks when Todo changes
   ======================================================= */
 
+  const { version, reload } = usePanelRefresh(Boolean(busyId || adding || reordering || editingId));
   useEffect(() => {
-    void loadSubtasks();
-  }, [todoId]);
+    const request = new AbortController();
+    void loadSubtasks(request.signal);
+    return () => request.abort();
+  }, [todoId, version]);
 
 
   /* =======================================================
@@ -444,9 +450,8 @@ export default function TodoSubtasks({
   ]);
 
 
-  async function loadSubtasks() {
+  async function loadSubtasks(signal: AbortSignal) {
     setLoading(true);
-    setError(null);
 
     try {
       const supabase =
@@ -483,8 +488,9 @@ export default function TodoSubtasks({
             {
               ascending: true,
             }
-          );
+          ).abortSignal(signal);
 
+      if (signal.aborted) return;
       if (loadError) {
         setError(
           t.loadFailed +
@@ -497,12 +503,13 @@ export default function TodoSubtasks({
       setSubtasks(
         (data ?? []) as TodoSubtask[]
       );
-    } catch (unknownError) {
+    } catch {
+      if (signal.aborted) return;
       setError(
         t.loadFailedShort
       );
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }
 
@@ -607,6 +614,7 @@ export default function TodoSubtasks({
         return;
       }
 
+      publishDesktopChange("data");
       /*
        * 把 temp id 替换成数据库真实 UUID。
        * 这个 state 更新后，父级和右侧 QuickNotes 会马上收到新 Step。
@@ -778,6 +786,7 @@ export default function TodoSubtasks({
         return;
       }
 
+      publishDesktopChange("data");
       cancelEditingSubtask();
     } catch {
       setSubtasks(
@@ -880,6 +889,8 @@ export default function TodoSubtasks({
           t.updateFailed +
             updateError.message
         );
+      } else {
+        publishDesktopChange("data");
       }
     } catch {
       setSubtasks(
@@ -961,6 +972,8 @@ export default function TodoSubtasks({
           t.deleteFailed +
             deleteError.message
         );
+      } else {
+        publishDesktopChange("data");
       }
     } catch {
       setSubtasks(previous);
@@ -1087,6 +1100,9 @@ export default function TodoSubtasks({
       );
     } finally {
       setReordering(false);
+      // Reconcile partial successes before rendering another drag.
+      reload();
+      publishDesktopChange("data");
     }
   }
 

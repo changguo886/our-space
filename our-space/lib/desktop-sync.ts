@@ -10,13 +10,13 @@ export function publishDesktopChange(message: "data" | "signout") {
   channel.close();
 }
 
-export function listenForDesktopChanges(receive: (message: "data" | "signout") => void) {
+export function listenForDesktopChanges(receive: (message: "data" | "signout") => void, includeLocal = true) {
   const handle = (message: unknown) => {
     if (message === "data" || message === "signout") receive(message);
   };
   const local = (event: Event) => handle((event as CustomEvent).detail);
   const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(channelName);
-  window.addEventListener(localEvent, local);
+  if (includeLocal) window.addEventListener(localEvent, local);
   if (channel) channel.onmessage = (event) => handle(event.data);
   return () => {
     window.removeEventListener(localEvent, local);
