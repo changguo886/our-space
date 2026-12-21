@@ -1,5 +1,8 @@
 "use client";
 
+import { finishFocus } from "@/lib/focus-mutations";
+import { publishDesktopChange } from "@/lib/desktop-sync";
+
 import { useRef, useState } from "react";
 
 import {
@@ -362,45 +365,29 @@ export default function TodoList({
     if (isRoutineTask(todo)) return;
     if (busyId) return;
 
+    const completed = todo.status === "completed";
+    if (!completed && todo.task_type === "project" && !window.confirm(
+      language === "zh-CN" ? "确认完成整个项目？" : "Complete the entire project?",
+    )) return;
+
     setBusyId(todo.id);
     setError(null);
-
-    const supabase =
-      createClient();
-
-    const completed =
-      todo.status ===
-      "completed";
-
-    const { error } =
-      await supabase
-        .from("todos")
-        .update({
-          status: completed
-            ? "pending"
-            : "completed",
-
-          started_at: null,
-
-          completed_at:
-            completed
-              ? null
-              : new Date().toISOString(),
-        })
-        .eq("id", todo.id);
-
-    setBusyId(null);
-
-    if (error) {
-      setError(
-        t.updateFailed +
-          error.message
-      );
-
-      return;
+    try {
+      if (completed) {
+        const { error, data } = await createClient().from("todos")
+          .update({ status: "pending", completed_at: null })
+          .eq("id", todo.id).eq("status", "completed").select("id");
+        if (error || !data?.length) throw new Error(error?.message ?? t.updateFailed);
+        publishDesktopChange("data");
+      } else {
+        await finishFocus(todo.id, "complete", todo.status === "running" ? todo.started_at ?? null : null);
+      }
+    } catch (error) {
+      setError(t.updateFailed + (error instanceof Error ? error.message : String(error)));
+    } finally {
+      setBusyId(null);
+      router.refresh();
     }
-
-    router.refresh();
   }
 
 

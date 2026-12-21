@@ -1,81 +1,51 @@
 "use client";
 
-import {
-  Pin,
-  PinOff,
-} from "lucide-react";
+import { Pin, PinOff } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useI18n } from "@/components/I18nProvider";
+import { getDesktopWindowState, setDesktopWindowPinned } from "@/lib/tauri";
 
-import {
-  useState,
-} from "react";
+export default function DesktopPinButton() {
+  const { language } = useI18n();
+  const zh = language === "zh-CN";
+  const [pinned, setPinned] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-import {
-  setDesktopWindowPinned,
-} from "@/lib/tauri";
-
-export default function DesktopPinButton({
-  windowLabel,
-}: {
-  windowLabel: string;
-}) {
-  const [
-    pinned,
-    setPinned,
-  ] = useState(true);
-
-  const [
-    busy,
-    setBusy,
-  ] = useState(false);
-
-  async function toggle() {
-    if (busy) {
-      return;
+  useEffect(() => {
+    let active = true;
+    function read() {
+      void getDesktopWindowState()?.then((state) => {
+        if (active) setPinned(state.pinned);
+      }).catch(() => {
+        if (active) setPinned(undefined);
+      });
     }
+    read();
+    window.addEventListener("focus", read);
+    return () => { active = false; window.removeEventListener("focus", read); };
+  }, []);
 
-    const next = !pinned;
-
+  if (pinned === undefined) return null;
+  const label = pinned ? (zh ? "取消置顶" : "Unpin") : (zh ? "置顶" : "Pin");
+  async function toggle() {
     setBusy(true);
-
+    setError("");
     try {
-      const changed =
-        await setDesktopWindowPinned(
-          windowLabel,
-          next
-        );
-
-      if (changed) {
-        setPinned(next);
-      }
+      const state = await setDesktopWindowPinned(!pinned);
+      if (state) setPinned(state.pinned);
+    } catch {
+      setError(zh ? "置顶操作失败" : "Could not change pin state");
     } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() => {
-        void toggle();
-      }}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-line bg-white text-ink-faint transition hover:bg-sage-50 hover:text-sage-700 disabled:opacity-50"
-      title={
-        pinned
-          ? "取消置顶"
-          : "保持置顶"
-      }
-      aria-label={
-        pinned
-          ? "取消置顶"
-          : "保持置顶"
-      }
-    >
-      {pinned ? (
-        <Pin className="h-3.5 w-3.5" />
-      ) : (
-        <PinOff className="h-3.5 w-3.5" />
-      )}
+  return <span className="inline-flex items-center gap-2">
+    <button type="button" className="btn-ghost p-2" disabled={busy} aria-pressed={pinned}
+      title={label} aria-label={label} onClick={() => void toggle()}>
+      {pinned ? <Pin className="size-4" /> : <PinOff className="size-4" />}
     </button>
-  );
+    {error && <span role="alert" className="text-xs text-blush-600">{error}</span>}
+  </span>;
 }

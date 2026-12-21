@@ -1,5 +1,8 @@
 "use client";
 
+import { publishDesktopChange } from "@/lib/desktop-sync";
+import { usePanelRefresh } from "@/lib/use-panel-refresh";
+
 import {
   ChevronDown,
   ChevronRight,
@@ -91,6 +94,7 @@ type QuickNotesProps = {
 
   /* 预留给后续自动滚动到指定 Step。 */
   initialSubtaskId?: string | null;
+  draftScope?: string;
 };
 
 /* =========================================================
@@ -192,8 +196,9 @@ export default function QuickNotes({
   todoTitle,
   subtasks: providedSubtasks,
   onClose,
+  draftScope,
 }: QuickNotesProps) {
-  const { dictionary } = useI18n();
+  const { dictionary, language } = useI18n();
   const q = dictionary.quickNotes;
 
   const [notes, setNotes] = useState<QuickNote[]>([]);
@@ -212,6 +217,39 @@ export default function QuickNotes({
   const [draftJson, setDraftJson] = useState<JSONContent>(() => initialRichText(""));
   const [draftColor, setDraftColor] = useState<QuickNoteColor>("cream");
 
+  const [draftReady, setDraftReady] = useState(false);
+  const [layoutBusy, setLayoutBusy] = useState(false);
+  const draftKey = draftScope ? "ourspace:desktop-note-draft:" + draftScope : null;
+
+  useEffect(() => {
+    if (!draftKey) return;
+    try {
+      const draft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+      if (draft && typeof draft.title === "string" && typeof draft.content === "string") {
+        setDraftTitle(draft.title);
+        setDraftContent(draft.content);
+        setDraftJson(draft.json?.type === "doc" ? draft.json : initialRichText(draft.content));
+        if (COLOR_OPTIONS.some((color) => color.value === draft.color)) setDraftColor(draft.color);
+        setComposerSubtaskId(typeof draft.subtaskId === "string" ? draft.subtaskId : null);
+      }
+    } catch {
+      // Unavailable storage or malformed local draft.
+    }
+    setDraftReady(true);
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!draftKey || !draftReady) return;
+    try {
+      if (composerSubtaskId === undefined || (!draftTitle && !draftContent)) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify({
+        title: draftTitle, content: draftContent, json: draftJson, color: draftColor, subtaskId: composerSubtaskId,
+      }));
+    } catch {
+      // The composer still works with an in-memory draft.
+    }
+  }, [composerSubtaskId, draftColor, draftContent, draftJson, draftKey, draftReady, draftTitle]);
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
@@ -222,6 +260,7 @@ export default function QuickNotes({
 
   /* 当前拖动中的 Note，用于 overlay 和 drop UI。 */
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const { version, reload } = usePanelRefresh(Boolean(busy || layoutBusy || deletingId || editingId || activeNoteId));
 
   /* 右侧 section 可折叠，但不会改变真正 subtask 顺序。 */
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(
@@ -246,7 +285,6 @@ export default function QuickNotes({
 
     async function loadNotes() {
       setLoading(true);
-      setError(null);
 
       try {
         const supabase = createClient();
@@ -293,7 +331,7 @@ export default function QuickNotes({
     return () => {
       cancelled = true;
     };
-  }, [todoId]);
+  }, [todoId, version, q.loadFailed, q.networkFailed]);
 
   /* =======================================================
      Fallback load subtasks
@@ -326,7 +364,10 @@ export default function QuickNotes({
           return;
         }
 
-        setLoadedSubtasks((data ?? []) as QuickNotesSubtask[]);
+        const steps = (data ?? []) as QuickNotesSubtask[];
+        setLoadedSubtasks(steps);
+        setComposerSubtaskId((current) => typeof current === "string" && !steps.some((step) => step.id === current)
+          ? null : current);
       } catch (unknownError) {
         if (cancelled) return;
         setLoadedSubtasks([]);
@@ -338,7 +379,7 @@ export default function QuickNotes({
     return () => {
       cancelled = true;
     };
-  }, [todoId, providedSubtasks]);
+  }, [todoId, providedSubtasks, version, q.loadStepsFailed]);
 
   useEffect(() => {
     if (composerSubtaskId !== undefined) {
@@ -435,6 +476,7 @@ export default function QuickNotes({
   ) {
     /* Optimistic UI：先更新，数据库失败再回滚。 */
     setNotes(nextNotes);
+    setLayoutBusy(true);
     setError(null);
 
     try {
@@ -462,6 +504,10 @@ export default function QuickNotes({
     } catch (unknownError) {
       setNotes(previous);
       setError(q.savePositionFailed + describeUnknownError(unknownError));
+    } finally {
+      setLayoutBusy(false);
+      reload();
+      publishDesktopChange("data");
     }
   }
 
@@ -470,7 +516,7 @@ export default function QuickNotes({
   ======================================================= */
 
   function handleDragStart(event: DragStartEvent) {
-    setActiveNoteId(String(event.active.id));
+    if (!layoutBusy && !busy) setActiveNoteId(String(event.active.id));
     closeComposer();
     setError(null);
   }
@@ -677,6 +723,7 @@ export default function QuickNotes({
 
       setNotes((current) => [...current, data as QuickNote]);
       closeComposer();
+      publishDesktopChange("data");
       setSaveFeedback("✓ Saved / 已保存");
     } catch (unknownError) {
       setError(q.addFailed + describeUnknownError(unknownError));
@@ -707,6 +754,8 @@ export default function QuickNotes({
       if (deleteError) {
         setNotes(previous);
         setError(q.deleteFailed + deleteError.message);
+      } else {
+        publishDesktopChange("data");
       }
     } catch (unknownError) {
       setNotes(previous);
@@ -762,6 +811,7 @@ export default function QuickNotes({
           color: editColor,
         })
         .eq("id", note.id)
+        .eq("updated_at", note.updated_at)
         .select(`
           id,
           todo_id,
@@ -779,7 +829,9 @@ export default function QuickNotes({
       if (updateError || !data) {
         setError(
           q.editFailed +
-            (updateError?.message ?? q.missingData)
+            (updateError?.code === "PGRST116"
+              ? (language === "zh-CN" ? "笔记已被修改或删除。请保留草稿，退出编辑后刷新。" : "This note changed or was deleted. Keep your text and reload before editing again.")
+              : updateError?.message ?? q.missingData)
         );
         return;
       }
@@ -789,6 +841,7 @@ export default function QuickNotes({
       );
 
       cancelEditing();
+      publishDesktopChange("data");
       setSaveFeedback("✓ Saved / 已保存");
     } catch (unknownError) {
       setError(q.editFailed + describeUnknownError(unknownError));
@@ -802,6 +855,7 @@ export default function QuickNotes({
   ======================================================= */
 
   async function moveNote(note: QuickNote, destination: string | null) {
+    if (layoutBusy || busy) return;
     const currentSection = effectiveSubtaskId(note);
     if (currentSection === destination) return;
 
@@ -818,6 +872,7 @@ export default function QuickNotes({
         : item
     );
 
+    setLayoutBusy(true);
     setNotes(optimistic);
     setError(null);
 
@@ -836,10 +891,13 @@ export default function QuickNotes({
         setError(q.moveFailed + moveError.message);
       } else {
         expandSection(destination);
+        publishDesktopChange("data");
       }
     } catch (unknownError) {
       setNotes(previous);
       setError(q.moveFailed + describeUnknownError(unknownError));
+    } finally {
+      setLayoutBusy(false);
     }
   }
 

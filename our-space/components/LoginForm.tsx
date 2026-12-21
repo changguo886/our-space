@@ -1,15 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isTauriDesktop } from "@/lib/tauri";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginForm({
   initialError,
+  returnTo = "/today",
 }: {
   initialError: string | null;
+  returnTo?: string;
 }) {
   const router = useRouter();
+  const [native, setNative] = useState(false);
+  useEffect(() => setNative(isTauriDesktop()), []);
 
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
@@ -41,7 +46,7 @@ export default function LoginForm({
       return;
     }
 
-    router.replace("/today");
+    router.replace(returnTo);
     router.refresh();
   }
 
@@ -150,14 +155,14 @@ export default function LoginForm({
 
   return (
     <div className="space-y-4">
-      <button
+      {native ? <p className="text-sm text-ink-soft">使用邮箱登录 / Sign in with email</p> : <button
         type="button"
         className="btn-primary w-full"
         disabled={busy}
         onClick={handleGoogleLogin}
       >
         {busy ? "处理中…" : "使用 Google 登录"}
-      </button>
+      </button>}
 
       <div className="flex items-center gap-3 py-1">
         <div className="h-px flex-1 bg-line" />

@@ -44,9 +44,7 @@ export default async function DesktopFocusTimerPage({
   return (
     <main className="min-h-dvh bg-cream px-4 py-4">
       <div className="flex justify-end">
-        <DesktopPinButton
-          windowLabel={"focus-timer-" + todoId}
-        />
+        <DesktopPinButton />
       </div>
 
       <FocusTimer

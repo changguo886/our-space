@@ -1,5 +1,8 @@
 "use client";
 
+import { finishFocus } from "@/lib/focus-mutations";
+import { listenForDesktopChanges, publishDesktopChange } from "@/lib/desktop-sync";
+
 import {
   useEffect,
   useMemo,
@@ -137,6 +140,28 @@ export default function FocusTimer({
 
   // Visible focus duration is separate from the lifetime Todo counter.
   const [sessionSeconds, setSessionSeconds] = useState(0);
+
+  useEffect(() => {
+    if (disableFloatingWindow) return;
+    const refresh = () => router.refresh();
+    const unlisten = listenForDesktopChanges((message) => {
+      if (message === "data") refresh();
+    });
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      unlisten();
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+    };
+  }, [disableFloatingWindow, router]);
+
+  useEffect(() => {
+    setStatus(todo.status);
+    setStartedAt(todo.started_at);
+    setElapsedSeconds(todo.elapsed_seconds);
+    setNow(Date.now());
+  }, [todo.status, todo.started_at, todo.elapsed_seconds]);
 
   const [busy, setBusy] =
     useState(false);
@@ -870,6 +895,7 @@ export default function FocusTimer({
       if (error) throw error;
       if (typeof data !== "string") throw new Error("Invalid start timestamp");
       setStartedAt(data);
+      publishDesktopChange("data");
       setStatus("running");
       setNow(Date.now());
       if (!timeUp) alarmPlayedRef.current = false;
@@ -887,13 +913,8 @@ export default function FocusTimer({
       const supabase = createClient();
       if (status === "running") {
         // Persist the old interval before starting a fresh one.
-        const { data: saved, error: finishError } = await supabase.rpc("finish_focus_session", {
-          p_todo_id: todo.id,
-          p_action: "end",
-          p_expected_started_at: startedAt,
-        });
-        if (finishError) throw finishError;
-        setElapsedSeconds(Number(saved));
+        const saved = await finishFocus(todo.id, "end", startedAt);
+        setElapsedSeconds(saved);
         setStartedAt(null);
         setStatus("paused");
       }
@@ -901,6 +922,7 @@ export default function FocusTimer({
         p_todo_id: todo.id,
       });
       if (startError) throw startError;
+      publishDesktopChange("data");
       setSessionSeconds(0);
       setStartedAt(newStartedAt as string);
       setStatus("running");
@@ -917,13 +939,12 @@ export default function FocusTimer({
   }
 
   async function persistFocusAction(action: "pause" | "end" | "complete") {
-    const { data, error } = await createClient().rpc("finish_focus_session", {
-      p_todo_id: todo.id,
-      p_action: action,
-      p_expected_started_at: status === "running" ? startedAt : null,
-    });
-    if (error) throw error;
-    return data as number;
+    try {
+      return await finishFocus(todo.id, action, status === "running" ? startedAt : null);
+    } catch (error) {
+      router.refresh();
+      throw error;
+    }
   }
 
   /*
@@ -995,6 +1016,7 @@ export default function FocusTimer({
       return;
     }
     routineCompletionKey.current = null;
+    publishDesktopChange("data");
     const saved = data as { elapsed: number };
     setSessionSeconds(currentSessionSeconds);
     setElapsedSeconds(saved.elapsed);
@@ -1027,11 +1049,13 @@ export default function FocusTimer({
    * 完成任务
    */
   const isRoutine = todo.task_type === "routine" || todo.task_type === "habit";
+  const canCompleteHere = !disableFloatingWindow || !isRoutine;
   async function completeTimer() {
     if (busy) {
       return;
     }
-    if (todo.task_type === "routine" || todo.task_type === "habit") {
+    if (!canCompleteHere) return;
+    if (isRoutine) {
       await completeRoutineOccurrence();
       return;
     }
@@ -2201,7 +2225,7 @@ export default function FocusTimer({
             <button
               type="button"
               onClick={confirmWholeTask}
-              disabled={busy}
+              disabled={busy || !canCompleteHere}
               className="rounded-xl bg-blush-100 px-4 py-2.5 text-sm font-medium text-blush-500 transition hover:bg-blush-50"
             >
               {isRoutine ? "完成一次" : focusText.completeTask}
@@ -2230,7 +2254,7 @@ export default function FocusTimer({
             </button>
           </div>
           <div className="flex items-center justify-center gap-4">
-            <button type="button" onClick={confirmWholeTask} disabled={busy || status === "completed"}
+            <button type="button" onClick={confirmWholeTask} disabled={busy || status === "completed" || !canCompleteHere}
               className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs text-ink-soft transition hover:bg-sage-50 hover:text-sage-700 disabled:opacity-50">
               <Check className="h-4 w-4" /> {isRoutine ? "完成一次" : "完成整个任务"}
             </button>
@@ -2243,6 +2267,9 @@ export default function FocusTimer({
           </div>
         </div>
       )}
+      {!canCompleteHere && <p className="mt-4 text-center text-xs text-ink-soft">
+        {preferences.language === "zh-CN" ? "结束专注后，可在任务窗口为周期任务打卡。" : "End focus, then check in from the Task List."}
+      </p>}
       {finishConfirm && <div role="dialog" aria-modal="true" aria-label="确认完成整个任务"
         className="mt-4 w-full max-w-sm rounded-2xl border border-line bg-white p-4 text-center shadow-soft">
         <p className="text-sm font-semibold text-ink">{isRoutine ? "记一次完成？周期任务会继续保留。" : "确定完成整个任务吗？"}</p>

@@ -40,9 +40,7 @@ export default async function DesktopFocusWorkspacePage({
           </h1>
         </div>
 
-        <DesktopPinButton
-          windowLabel={"focus-workspace-" + todoId}
-        />
+        <DesktopPinButton />
       </header>
 
       <div className="flex min-h-0 flex-1">

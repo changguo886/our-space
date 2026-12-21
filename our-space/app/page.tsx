@@ -1,3 +1,4 @@
+import { desktopReturnPath } from "@/lib/desktop-routes";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import LoginForm from "@/components/LoginForm";
@@ -6,14 +7,15 @@ import { Leaf } from "lucide-react";
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 }) {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (user) redirect("/today");
-  const { error } = await searchParams;
+  const { error, next } = await searchParams;
+  const returnTo = desktopReturnPath(next) ?? "/today";
+  if (user) redirect(returnTo);
 
   return (
     <main className="flex min-h-dvh items-center justify-center p-4 md:p-8">
@@ -28,7 +30,7 @@ export default async function Home({
             日常记录小空间
           </p>
           <div className="mt-8 w-full max-w-xs">
-            <LoginForm initialError={error ? "登录链接已失效或打开方式不对，请重新获取一次～" : null} />
+            <LoginForm returnTo={returnTo} initialError={error ? "登录链接已失效或打开方式不对，请重新获取一次～" : null} />
           </div>
         </div>
       </div>
